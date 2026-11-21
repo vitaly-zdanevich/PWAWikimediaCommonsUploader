@@ -62,6 +62,8 @@ export function keepAwake(on: boolean): void {
 
 // wake locks auto-release and iOS drops playback when the app is hidden;
 // re-arm whenever it comes back while uploads still run
-document.addEventListener('visibilitychange', () => {
-	if (!document.hidden && wanted) keepAwake(true);
-});
+if (typeof document !== 'undefined') {
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden && wanted) keepAwake(true);
+	});
+}
