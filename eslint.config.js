@@ -2,13 +2,15 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-	{ ignores: ['dist/', 'node_modules/', 'public/', 'src/sw-template.js'] },
+	{ ignores: ['dist/', 'node_modules/', 'public/'] },
 	js.configs.recommended,
 	...tseslint.configs.recommended,
 	{
 		files: ['**/*.ts'],
 		languageOptions: {
 			globals: {
+				self: 'readonly',
+				caches: 'readonly',
 				window: 'readonly',
 				document: 'readonly',
 				navigator: 'readonly',
@@ -28,7 +30,6 @@ export default tseslint.config(
 				URL: 'readonly',
 				URLSearchParams: 'readonly',
 				TextEncoder: 'readonly',
-				MediaMetadata: 'readonly',
 			},
 		},
 	},

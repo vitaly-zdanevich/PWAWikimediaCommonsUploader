@@ -13,6 +13,43 @@ const PREFS_KEY = 'cu_prefs';
 const ACCOUNTS_KEY = 'cu_accounts';
 const HISTORY_CAP = 30;
 
+export interface StorageSnapshot {
+	prefs: string | null;
+	accounts: string | null;
+}
+
+// Service workers have no localStorage; they hydrate this map from IndexedDB/postMessage.
+const memStorage = new Map<string, string>();
+let onStorageChange: ((snap: StorageSnapshot) => void) | null = null;
+
+function getItem(key: string): string | null {
+	return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : (memStorage.get(key) ?? null);
+}
+
+function writeRaw(key: string, value: string): void {
+	if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+	else memStorage.set(key, value);
+}
+
+function setItem(key: string, value: string): void {
+	writeRaw(key, value);
+	onStorageChange?.(exportStorageSnapshot());
+}
+
+export function exportStorageSnapshot(): StorageSnapshot {
+	return { prefs: getItem(PREFS_KEY), accounts: getItem(ACCOUNTS_KEY) };
+}
+
+export function importStorageSnapshot(snap: Partial<StorageSnapshot> | null | undefined): void {
+	if (!snap) return;
+	if (typeof snap.prefs === 'string') writeRaw(PREFS_KEY, snap.prefs);
+	if (typeof snap.accounts === 'string') writeRaw(ACCOUNTS_KEY, snap.accounts);
+}
+
+export function setOnStorageChange(cb: ((snap: StorageSnapshot) => void) | null): void {
+	onStorageChange = cb;
+}
+
 const defaults: Prefs = {
 	defaultLicense: 'cc-by-4.0',
 	showThumbs: false,
@@ -23,7 +60,7 @@ const defaults: Prefs = {
 
 function readJson<T>(key: string, fallback: T): T {
 	try {
-		const raw = localStorage.getItem(key);
+		const raw = getItem(key);
 		return raw ? { ...fallback, ...(JSON.parse(raw) as T) } : fallback;
 	} catch {
 		return fallback;
@@ -39,7 +76,7 @@ export function getPrefs(): Prefs {
 
 export function savePrefs(patch: Partial<Prefs>): Prefs {
 	const next = { ...getPrefs(), ...patch };
-	localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+	setItem(PREFS_KEY, JSON.stringify(next));
 	return next;
 }
 
@@ -69,7 +106,7 @@ export function getAccountsState(): AccountsState {
 }
 
 function saveAccountsState(s: AccountsState): void {
-	localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(s));
+	setItem(ACCOUNTS_KEY, JSON.stringify(s));
 }
 
 export function getAccount(username: string): Account | null {

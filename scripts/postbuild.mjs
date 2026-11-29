@@ -1,7 +1,8 @@
-// Post-build: minify dist/index.html and generate dist/sw.js with the precache list.
+// Post-build: minify dist/index.html and bundle src/sw.ts into dist/sw.js with the precache list.
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { minify } from 'html-minifier-terser';
+import { build } from 'vite';
 
 const dist = new URL('../dist/', import.meta.url).pathname;
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -32,10 +33,25 @@ const assets = ['./'].concat(
 		.filter((p) => p !== './sw.js' && !p.includes('/splash-')),
 );
 
-const template = readFileSync(new URL('../src/sw-template.js', import.meta.url), 'utf8');
-const sw = template
-	.replace('__PRECACHE__', JSON.stringify(assets))
-	.replace('__VERSION__', pkg.version);
-writeFileSync(join(dist, 'sw.js'), sw);
+await build({
+	configFile: false,
+	logLevel: 'warn',
+	define: {
+		__APP_VERSION__: JSON.stringify(pkg.version),
+		__PRECACHE__: JSON.stringify(assets),
+	},
+	build: {
+		emptyOutDir: false,
+		copyPublicDir: false,
+		outDir: dist,
+		target: 'safari14',
+		lib: {
+			entry: new URL('../src/sw.ts', import.meta.url).pathname,
+			formats: ['iife'],
+			name: 'sw',
+			fileName: () => 'sw.js',
+		},
+	},
+});
 
-console.log(`postbuild: index.html minified, sw.js generated (${assets.length} precached files, v${pkg.version})`);
+console.log(`postbuild: index.html minified, sw.js built (${assets.length} precached files, v${pkg.version})`);

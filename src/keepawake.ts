@@ -1,8 +1,8 @@
-// Keeps uploads running both while the screen is on (Screen Wake Lock API) and
-// when the screen is turned off or the app is backgrounded (unmuted looping
-// <audio> with a 10 Hz infrasound track above Chromium's -60 dBFS audibility
-// threshold + MediaSession metadata). Unlike <video>, browsers allow <audio>
-// playback to continue when the screen locks, keeping JS and fetch() alive.
+// Prefer the Wake Lock API (Android, iOS 16.4+). Older iOS falls back to a
+// hidden video with a SILENT AUDIO TRACK, unmuted: iOS 15 does not count
+// muted/audio-less playback as media, optimizes away short looped videos, and
+// may ignore detached elements — hence the 30 s clip, the manual rewind
+// instead of `loop`, and the in-DOM 2px element (the NoSleep.js lessons).
 
 interface WakeLockSentinelLike {
 	release(): Promise<void>;
@@ -10,84 +10,38 @@ interface WakeLockSentinelLike {
 
 let wanted = false;
 let sentinel: WakeLockSentinelLike | null = null;
-let audio: HTMLAudioElement | null = null;
+let video: HTMLVideoElement | null = null;
 
-async function tryWakeLock(): Promise<void> {
+async function tryWakeLock(): Promise<boolean> {
 	const wl = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeLockSentinelLike> } })
 		.wakeLock;
-	if (!wl || sentinel) return;
+	if (!wl) return false;
 	try {
 		sentinel = await wl.request('screen');
-		if (!wanted) {
-			void sentinel.release().catch(() => undefined);
-			sentinel = null;
-		}
+		return true;
 	} catch {
-		// Wake Lock is optional; <audio> still keeps uploads alive
+		return false;
 	}
 }
 
-function updateMediaSession(playing: boolean): void {
-	if (!('mediaSession' in navigator)) return;
-	const ms = navigator.mediaSession;
-	if (!playing) {
-		ms.metadata = null;
-		ms.playbackState = 'none';
-		try {
-			ms.setActionHandler('play', null);
-			ms.setActionHandler('pause', null);
-		} catch {
-			// ignore unsupported action handlers
-		}
-		return;
-	}
-	if (typeof MediaMetadata !== 'undefined') {
-		ms.metadata = new MediaMetadata({
-			title: 'Uploading to Wikimedia Commons',
-			artist: 'PWA Uploader',
-			artwork: [
-				{ src: import.meta.env.BASE_URL + 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-				{ src: import.meta.env.BASE_URL + 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-			],
+function playVideo(): void {
+	if (!video) {
+		video = document.createElement('video');
+		video.src = import.meta.env.BASE_URL + 'keepawake.mp4';
+		video.setAttribute('playsinline', '');
+		video.setAttribute('title', 'Uploading to Wikimedia Commons');
+		video.style.cssText = 'position:fixed;bottom:0;right:0;width:2px;height:2px;opacity:0.01;pointer-events:none;';
+		video.addEventListener('timeupdate', () => {
+			if (video && video.duration > 0 && video.currentTime > video.duration - 2) video.currentTime = 0.1;
 		});
-	}
-	ms.playbackState = 'playing';
-	try {
-		ms.setActionHandler('play', () => {
-			if (wanted) void audio?.play().catch(() => undefined);
+		// iOS pauses it on its own sometimes; keep it going while needed
+		video.addEventListener('pause', () => {
+			if (wanted) void video?.play().catch(() => undefined);
 		});
-		ms.setActionHandler('pause', () => {
-			audio?.pause();
-			ms.playbackState = 'paused';
-		});
-	} catch {
-		// ignore unsupported action handlers
+		document.body.append(video);
 	}
-}
-
-function playAudio(): void {
-	if (typeof document === 'undefined') return;
-	if (!audio) {
-		audio = document.createElement('audio');
-		audio.src = import.meta.env.BASE_URL + 'keepawake.m4a';
-		audio.loop = true;
-		audio.preload = 'auto';
-		audio.setAttribute('title', 'Uploading to Wikimedia Commons');
-		audio.addEventListener('ended', () => {
-			if (wanted) void audio?.play().catch(() => undefined);
-		});
-		document.body.append(audio);
-	}
-	// Must run synchronously inside the Upload/Retry tap gesture so mobile
-	// browsers allow unmuted background playback.
-	if (audio.paused) {
-		void audio
-			.play()
-			.then(() => {
-				if (wanted) updateMediaSession(true);
-			})
-			.catch(() => undefined);
-	}
+	// plays only when triggered from a user gesture (the Upload/Retry tap)
+	void video.play().catch(() => undefined);
 }
 
 export function keepAwake(on: boolean): void {
@@ -97,23 +51,19 @@ export function keepAwake(on: boolean): void {
 			void sentinel.release().catch(() => undefined);
 			sentinel = null;
 		}
-		if (audio) {
-			audio.pause();
-			audio.currentTime = 0;
-		}
-		updateMediaSession(false);
+		video?.pause();
 		return;
 	}
-	playAudio();
-	void tryWakeLock();
+	void (async () => {
+		if (await tryWakeLock()) return;
+		playVideo();
+	})();
 }
 
-// Wake locks auto-release when hidden; re-arm both when returning while uploads run.
+// wake locks auto-release and iOS drops playback when the app is hidden;
+// re-arm whenever it comes back while uploads still run
 if (typeof document !== 'undefined') {
 	document.addEventListener('visibilitychange', () => {
-		if (!document.hidden && wanted) {
-			sentinel = null;
-			keepAwake(true);
-		}
+		if (!document.hidden && wanted) keepAwake(true);
 	});
 }
