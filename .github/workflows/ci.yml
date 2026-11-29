@@ -113,7 +113,7 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
           fi
-          gradle -p android detekt testReleaseUnitTest lintRelease assembleRelease
+          gradle -p android detekt testDebugUnitTest lintRelease assembleRelease
       - name: Stage APK
         id: apk
         run: |
