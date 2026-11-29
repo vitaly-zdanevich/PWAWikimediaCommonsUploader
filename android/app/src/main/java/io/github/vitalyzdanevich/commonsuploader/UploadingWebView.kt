@@ -1,7 +1,6 @@
 package io.github.vitalyzdanevich.commonsuploader
 
 import android.content.Context
-import android.view.View
 import android.webkit.WebView
 
 /**
@@ -10,22 +9,25 @@ import android.webkit.WebView
  * battery usage drops back to zero.
  */
 class UploadingWebView(context: Context) : WebView(context) {
-	@Volatile
-	var keepAliveInBackground: Boolean = false
+	private val state = VisibilityKeepAlive()
 
-	private var realVisibility: Int = View.VISIBLE
+	var keepAliveInBackground: Boolean
+		get() = state.keepAliveInBackground
+		set(value) {
+			state.keepAliveInBackground = value
+		}
 
 	override fun onWindowVisibilityChanged(visibility: Int) {
-		realVisibility = visibility
-		if (keepAliveInBackground && visibility != View.VISIBLE) {
-			return
+		val forwarded = state.onVisibilityChanged(visibility)
+		if (forwarded != null) {
+			super.onWindowVisibilityChanged(forwarded)
 		}
-		super.onWindowVisibilityChanged(visibility)
 	}
 
 	fun syncVisibilityIfIdle() {
-		if (!keepAliveInBackground && realVisibility != View.VISIBLE) {
-			super.onWindowVisibilityChanged(realVisibility)
+		val deferred = state.visibilityToSyncOnIdle()
+		if (deferred != null) {
+			super.onWindowVisibilityChanged(deferred)
 		}
 	}
 }

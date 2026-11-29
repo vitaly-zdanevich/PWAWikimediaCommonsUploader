@@ -1,5 +1,6 @@
 package io.github.vitalyzdanevich.commonsuploader
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -25,19 +27,19 @@ class UploadForegroundService : Service() {
 	}
 
 	override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-		when (intent?.action) {
+		return when (intent?.action) {
 			ACTION_STOP -> {
 				stopCleanly()
-				return START_NOT_STICKY
+				START_NOT_STICKY
 			}
 			ACTION_UPDATE -> {
-				if (running) {
+				if (running && canPostNotifications()) {
 					val text = intent.getStringExtra(EXTRA_STATUS)
 						?: getString(R.string.upload_notification_text)
 					val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 					nm.notify(NOTIFICATION_ID, buildNotification(text))
 				}
-				return START_NOT_STICKY
+				START_NOT_STICKY
 			}
 			else -> {
 				val text = intent?.getStringExtra(EXTRA_STATUS)
@@ -54,7 +56,7 @@ class UploadForegroundService : Service() {
 				}
 				running = true
 				acquireLocks()
-				return START_STICKY
+				START_STICKY
 			}
 		}
 	}
@@ -67,6 +69,12 @@ class UploadForegroundService : Service() {
 		running = false
 		releaseLocks()
 		super.onDestroy()
+	}
+
+	private fun canPostNotifications(): Boolean {
+		return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+			checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+			PackageManager.PERMISSION_GRANTED
 	}
 
 	private fun stopCleanly() {
@@ -126,7 +134,9 @@ class UploadForegroundService : Service() {
 			if (wakeLock?.isHeld == false) {
 				wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
 			}
-		} catch (_: Throwable) {
+		} catch (_: SecurityException) {
+			// Ignore if restricted by OEM
+		} catch (_: IllegalStateException) {
 			// Ignore if restricted by OEM
 		}
 
@@ -146,7 +156,9 @@ class UploadForegroundService : Service() {
 			if (wifiLock?.isHeld == false) {
 				wifiLock?.acquire()
 			}
-		} catch (_: Throwable) {
+		} catch (_: SecurityException) {
+			// Ignore if restricted by OEM
+		} catch (_: IllegalStateException) {
 			// Ignore if restricted by OEM
 		}
 	}
@@ -154,15 +166,15 @@ class UploadForegroundService : Service() {
 	private fun releaseLocks() {
 		try {
 			if (wakeLock?.isHeld == true) wakeLock?.release()
-		} catch (_: Throwable) {
-			// Ignore
+		} catch (_: IllegalStateException) {
+			// Already released
 		}
 		wakeLock = null
 
 		try {
 			if (wifiLock?.isHeld == true) wifiLock?.release()
-		} catch (_: Throwable) {
-			// Ignore
+		} catch (_: IllegalStateException) {
+			// Already released
 		}
 		wifiLock = null
 	}
@@ -186,8 +198,10 @@ class UploadForegroundService : Service() {
 			}
 			try {
 				context.startForegroundService(intent)
-			} catch (_: Throwable) {
+			} catch (_: IllegalStateException) {
 				// Ignore ForegroundServiceStartNotAllowedException if already backgrounded
+			} catch (_: SecurityException) {
+				// Ignore if foreground service permission is restricted
 			}
 		}
 
@@ -199,8 +213,8 @@ class UploadForegroundService : Service() {
 			}
 			try {
 				context.startService(intent)
-			} catch (_: Throwable) {
-				// Ignore
+			} catch (_: IllegalStateException) {
+				// Ignore if app is in a restricted background state
 			}
 		}
 
@@ -211,7 +225,7 @@ class UploadForegroundService : Service() {
 			}
 			try {
 				context.startService(intent)
-			} catch (_: Throwable) {
+			} catch (_: IllegalStateException) {
 				context.stopService(Intent(context, UploadForegroundService::class.java))
 			}
 		}

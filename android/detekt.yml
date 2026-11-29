@@ -1,0 +1,14 @@
+build:
+  maxIssues: 0
+
+complexity:
+  TooManyFunctions:
+    thresholdInClasses: 25
+
+style:
+  ReturnCount:
+    max: 5
+  MagicNumber:
+    excludes:
+      - '**/test/**'
+    ignoreCompanionObjectPropertyDeclaration: true

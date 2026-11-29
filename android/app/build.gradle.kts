@@ -3,6 +3,7 @@ import java.io.File
 plugins {
 	id("com.android.application")
 	id("org.jetbrains.kotlin.android")
+	id("io.gitlab.arturbosch.detekt")
 }
 
 val pkgJson = file("../../package.json").readText()
@@ -62,9 +63,32 @@ android {
 
 	kotlinOptions {
 		jvmTarget = "17"
+		allWarningsAsErrors = true
 	}
+
+	lint {
+		abortOnError = true
+		warningsAsErrors = true
+		disable += setOf(
+			"GradleDependency",
+			"AndroidGradlePluginVersion",
+			"NewerVersionAvailable",
+			"OldTargetApi",
+			"IconLocation",
+			"IconDensities",
+			"IconMissingDensityFolder",
+			"MonochromeLauncherIcon",
+		)
+	}
+}
+
+detekt {
+	buildUponDefaultConfig = true
+	config.setFrom(files("../detekt.yml"))
+	ignoreFailures = false
 }
 
 dependencies {
 	implementation("androidx.core:core:1.15.0")
+	testImplementation("junit:junit:4.13.2")
 }

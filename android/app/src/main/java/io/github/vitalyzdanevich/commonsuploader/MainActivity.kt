@@ -26,20 +26,16 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.core.content.FileProvider
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : Activity() {
 	private data class SharedItem(
-		val token: String,
+		val meta: SharedMeta,
 		val uri: Uri,
-		val name: String,
-		val mimeType: String,
-		val lastModified: Long,
 	)
 
 	private lateinit var webView: UploadingWebView
@@ -56,11 +52,29 @@ class MainActivity : Activity() {
 	private val sharedItems = ConcurrentHashMap<String, SharedItem>()
 	private val pendingShareTokens = Collections.synchronizedList(mutableListOf<String>())
 
-	@SuppressLint("SetJavaScriptEnabled")
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 
-		val root = FrameLayout(this).apply {
+		val root = createRootContainer()
+		webView = UploadingWebView(this).apply {
+			setBackgroundColor(android.graphics.Color.BLACK)
+		}
+		root.addView(
+			webView,
+			FrameLayout.LayoutParams(
+				ViewGroup.LayoutParams.MATCH_PARENT,
+				ViewGroup.LayoutParams.MATCH_PARENT,
+			),
+		)
+		configureWebView()
+
+		setContentView(root)
+		handleShareIntent(intent)
+		webView.loadUrl(AppRouting.APP_URL)
+	}
+
+	private fun createRootContainer(): FrameLayout {
+		return FrameLayout(this).apply {
 			setBackgroundColor(android.graphics.Color.BLACK)
 			setOnApplyWindowInsetsListener { view, insets ->
 				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -80,22 +94,13 @@ class MainActivity : Activity() {
 				insets
 			}
 		}
+	}
 
-		webView = UploadingWebView(this).apply {
-			setBackgroundColor(android.graphics.Color.BLACK)
-		}
-		root.addView(
-			webView,
-			FrameLayout.LayoutParams(
-				ViewGroup.LayoutParams.MATCH_PARENT,
-				ViewGroup.LayoutParams.MATCH_PARENT,
-			),
-		)
-
+	@SuppressLint("SetJavaScriptEnabled")
+	private fun configureWebView() {
 		with(webView.settings) {
 			javaScriptEnabled = true
 			domStorageEnabled = true
-			databaseEnabled = true
 			allowFileAccess = true
 			allowContentAccess = true
 			mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -110,10 +115,6 @@ class MainActivity : Activity() {
 		webView.addJavascriptInterface(AndroidBridge(), "AndroidUploader")
 		webView.webViewClient = createWebViewClient()
 		webView.webChromeClient = createWebChromeClient()
-
-		setContentView(root)
-		handleShareIntent(intent)
-		webView.loadUrl(APP_URL)
 	}
 
 	override fun onNewIntent(intent: Intent) {
@@ -141,12 +142,12 @@ class MainActivity : Activity() {
 		super.onPause()
 	}
 
-	@Deprecated("Deprecated in Java")
+	@Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
 	override fun onBackPressed() {
 		when {
 			webView.canGoBack() -> webView.goBack()
 			isUploading -> moveTaskToBack(true)
-			else -> @Suppress("DEPRECATION") super.onBackPressed()
+			else -> super.onBackPressed()
 		}
 	}
 
@@ -157,9 +158,8 @@ class MainActivity : Activity() {
 		super.onDestroy()
 	}
 
-	@Deprecated("Deprecated in Java")
+	@Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
 	override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-		@Suppress("DEPRECATION")
 		super.onActivityResult(requestCode, resultCode, data)
 		if (requestCode != REQ_FILE_CHOOSER) return
 
@@ -174,17 +174,7 @@ class MainActivity : Activity() {
 			return
 		}
 
-		val uris = mutableListOf<Uri>()
-		val clip = data?.clipData
-		if (clip != null) {
-			for (i in 0 until clip.itemCount) {
-				clip.getItemAt(i)?.uri?.let(uris::add)
-			}
-		} else if (data?.data != null) {
-			data.data?.let(uris::add)
-		} else if (captureUri != null) {
-			uris.add(captureUri)
-		}
+		val uris = collectPickerUris(data, captureUri)
 		cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
 	}
 
@@ -206,14 +196,25 @@ class MainActivity : Activity() {
 		}
 	}
 
+	private fun collectPickerUris(data: Intent?, captureUri: Uri?): List<Uri> {
+		val uris = mutableListOf<Uri>()
+		val clip = data?.clipData
+		if (clip != null) {
+			for (i in 0 until clip.itemCount) {
+				clip.getItemAt(i)?.uri?.let(uris::add)
+			}
+		} else if (data?.data != null) {
+			data.data?.let(uris::add)
+		} else if (captureUri != null) {
+			uris.add(captureUri)
+		}
+		return uris
+	}
+
 	private fun createWebViewClient(): WebViewClient = object : WebViewClient() {
 		override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
 			val uri = request?.url ?: return false
-			val host = uri.host.orEmpty()
-			val stayInWebView =
-				(host == APP_HOST && uri.path.orEmpty().startsWith(APP_PATH_PREFIX)) ||
-					host in OAUTH_HOSTS
-			if (stayInWebView) return false
+			if (AppRouting.shouldStayInWebView(uri.host, uri.path)) return false
 			openExternal(uri)
 			return true
 		}
@@ -223,51 +224,44 @@ class MainActivity : Activity() {
 			request: WebResourceRequest?,
 		): WebResourceResponse? {
 			val uri = request?.url ?: return null
-			val path = uri.path.orEmpty()
-			val idx = path.indexOf(SHARED_PATH_MARKER)
-			if (uri.host != APP_HOST || idx < 0) return null
+			val token = AppRouting.extractSharedToken(uri.host, uri.path) ?: return null
+			val item = sharedItems.remove(token)
+				?: return plainErrorResponse(HTTP_NOT_FOUND, "Not Found")
+			return openSharedResponse(item)
+		}
+	}
 
-			val token = path.substring(idx + SHARED_PATH_MARKER.length).trim('/')
-			val item = sharedItems.remove(token) ?: return WebResourceResponse(
-				"text/plain",
-				"utf-8",
-				404,
-				"Not Found",
-				mapOf("Cache-Control" to "no-store"),
-				"".byteInputStream(),
-			)
-			return try {
-				val stream = contentResolver.openInputStream(item.uri)
-				if (stream == null) {
-					WebResourceResponse(
-						"text/plain",
-						"utf-8",
-						404,
-						"Not Found",
-						mapOf("Cache-Control" to "no-store"),
-						"".byteInputStream(),
-					)
-				} else {
-					WebResourceResponse(
-						item.mimeType,
-						null,
-						200,
-						"OK",
-						mapOf("Cache-Control" to "no-store"),
-						stream,
-					)
-				}
-			} catch (_: Throwable) {
+	private fun openSharedResponse(item: SharedItem): WebResourceResponse {
+		return try {
+			val stream = contentResolver.openInputStream(item.uri)
+			if (stream == null) {
+				plainErrorResponse(HTTP_NOT_FOUND, "Not Found")
+			} else {
 				WebResourceResponse(
-					"text/plain",
-					"utf-8",
-					500,
-					"Read Error",
-					mapOf("Cache-Control" to "no-store"),
-					"".byteInputStream(),
+					item.meta.type,
+					null,
+					HTTP_OK,
+					"OK",
+					NO_STORE_HEADERS,
+					stream,
 				)
 			}
+		} catch (_: IOException) {
+			plainErrorResponse(HTTP_INTERNAL_ERROR, "Read Error")
+		} catch (_: SecurityException) {
+			plainErrorResponse(HTTP_INTERNAL_ERROR, "Permission Error")
 		}
+	}
+
+	private fun plainErrorResponse(status: Int, reason: String): WebResourceResponse {
+		return WebResourceResponse(
+			"text/plain",
+			"utf-8",
+			status,
+			reason,
+			NO_STORE_HEADERS,
+			"".byteInputStream(),
+		)
 	}
 
 	private fun createWebChromeClient(): WebChromeClient = object : WebChromeClient() {
@@ -313,16 +307,7 @@ class MainActivity : Activity() {
 			val intent = if (fileChooserParams.isCaptureEnabled) {
 				createCaptureIntent(accept)
 			} else {
-				Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-					addCategory(Intent.CATEGORY_OPENABLE)
-					type = "*/*"
-					val mimes = accept.ifEmpty { listOf("image/*", "video/*") }
-					putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
-					putExtra(
-						Intent.EXTRA_ALLOW_MULTIPLE,
-						fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE,
-					)
-				}
+				createOpenDocumentIntent(accept, fileChooserParams.mode)
 			}
 
 			return try {
@@ -340,7 +325,7 @@ class MainActivity : Activity() {
 			callback: GeolocationPermissions.Callback?,
 		) {
 			if (origin == null || callback == null) return
-			if (!origin.startsWith("https://$APP_HOST")) {
+			if (!AppRouting.isAllowedGeolocationOrigin(origin)) {
 				callback.invoke(origin, false, false)
 				return
 			}
@@ -364,8 +349,21 @@ class MainActivity : Activity() {
 		}
 	}
 
+	private fun createOpenDocumentIntent(accept: List<String>, mode: Int): Intent {
+		return Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+			addCategory(Intent.CATEGORY_OPENABLE)
+			type = "*/*"
+			val mimes = accept.ifEmpty { listOf("image/*", "video/*") }
+			putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
+			putExtra(
+				Intent.EXTRA_ALLOW_MULTIPLE,
+				mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE,
+			)
+		}
+	}
+
 	private fun createCaptureIntent(accept: List<String>): Intent {
-		val isVideo = accept.any { it.startsWith("video/") }
+		val isVideo = AppRouting.shouldUseVideoCapture(accept)
 		val capturesDir = File(cacheDir, "captures").apply { mkdirs() }
 		val ext = if (isVideo) "mp4" else "jpg"
 		val outFile = File(capturesDir, "capture_${System.currentTimeMillis()}.$ext")
@@ -380,46 +378,47 @@ class MainActivity : Activity() {
 	}
 
 	private fun handleShareIntent(intent: Intent?): Boolean {
-		if (intent == null) return false
-		val uris = mutableListOf<Uri>()
-		when (intent.action) {
-			Intent.ACTION_SEND -> {
-				val u = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-					intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-				} else {
-					@Suppress("DEPRECATION")
-					intent.getParcelableExtra(Intent.EXTRA_STREAM)
-				}
-				if (u != null) uris.add(u)
-			}
-			Intent.ACTION_SEND_MULTIPLE -> {
-				val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-					intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-				} else {
-					@Suppress("DEPRECATION")
-					intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
-				}
-				if (list != null) uris.addAll(list)
-			}
-			else -> return false
-		}
+		val uris = extractSharedUris(intent)
 		if (uris.isEmpty()) return false
 
+		val now = System.currentTimeMillis()
 		for (uri in uris) {
 			val token = UUID.randomUUID().toString()
-			val mimeType = contentResolver.getType(uri) ?: intent.type ?: "application/octet-stream"
-			val name = queryDisplayName(uri) ?: defaultSharedName(mimeType)
-			val item = SharedItem(
-				token = token,
-				uri = uri,
-				name = name,
-				mimeType = mimeType,
-				lastModified = System.currentTimeMillis(),
-			)
-			sharedItems[token] = item
+			val mimeType = contentResolver.getType(uri) ?: intent?.type ?: "application/octet-stream"
+			val name = queryDisplayName(uri) ?: AppRouting.defaultSharedName(mimeType, now)
+			val meta = SharedMeta(token = token, name = name, type = mimeType, lastModified = now)
+			sharedItems[token] = SharedItem(meta = meta, uri = uri)
 			pendingShareTokens.add(token)
 		}
 		return true
+	}
+
+	private fun extractSharedUris(intent: Intent?): List<Uri> {
+		if (intent == null) return emptyList()
+		return when (intent.action) {
+			Intent.ACTION_SEND -> listOfNotNull(readSingleStreamUri(intent))
+			Intent.ACTION_SEND_MULTIPLE -> readMultipleStreamUris(intent)
+			else -> emptyList()
+		}
+	}
+
+	private fun readSingleStreamUri(intent: Intent): Uri? {
+		return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+			intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+		} else {
+			@Suppress("DEPRECATION")
+			intent.getParcelableExtra(Intent.EXTRA_STREAM)
+		}
+	}
+
+	private fun readMultipleStreamUris(intent: Intent): List<Uri> {
+		val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+			intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+		} else {
+			@Suppress("DEPRECATION")
+			intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+		}
+		return list.orEmpty()
 	}
 
 	private fun queryDisplayName(uri: Uri): String? {
@@ -433,16 +432,11 @@ class MainActivity : Activity() {
 						null
 					}
 				}
-		} catch (_: Throwable) {
+		} catch (_: SecurityException) {
+			null
+		} catch (_: IllegalArgumentException) {
 			null
 		}
-	}
-
-	private fun defaultSharedName(mimeType: String): String {
-		val ext = mimeType.substringAfter('/', "bin")
-			.replace("jpeg", "jpg")
-			.replace("quicktime", "mov")
-		return "Shared_${System.currentTimeMillis()}.$ext"
 	}
 
 	private fun openExternal(uri: Uri) {
@@ -462,11 +456,9 @@ class MainActivity : Activity() {
 	private fun maybeRequestNotificationPermission() {
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
 		if (notificationPermissionAsked) return
-		if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+		val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
 			PackageManager.PERMISSION_GRANTED
-		) {
-			return
-		}
+		if (granted) return
 		notificationPermissionAsked = true
 		requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
 	}
@@ -502,34 +494,18 @@ class MainActivity : Activity() {
 				pendingShareTokens.clear()
 				copy
 			}
-			val arr = JSONArray()
-			for (token in tokens) {
-				val item = sharedItems[token] ?: continue
-				arr.put(
-					JSONObject().apply {
-						put("token", item.token)
-						put("name", item.name)
-						put("type", item.mimeType)
-						put("lastModified", item.lastModified)
-					},
-				)
-			}
-			return arr.toString()
+			val metas = tokens.mapNotNull { sharedItems[it]?.meta }
+			return AppRouting.serializeSharedMeta(metas)
 		}
 	}
 
 	companion object {
-		private const val APP_HOST = "vitaly-zdanevich.github.io"
-		private const val APP_PATH_PREFIX = "/PWAWikimediaCommonsUploader"
-		private const val APP_URL = "https://$APP_HOST$APP_PATH_PREFIX/"
-		private const val SHARED_PATH_MARKER = "/__android_shared__/"
-		private val OAUTH_HOSTS = setOf(
-			"meta.wikimedia.org",
-			"login.wikimedia.org",
-			"auth.wikimedia.org",
-		)
 		private const val REQ_FILE_CHOOSER = 1001
 		private const val REQ_NOTIFICATIONS = 1002
 		private const val REQ_LOCATION = 1003
+		private const val HTTP_OK = 200
+		private const val HTTP_NOT_FOUND = 404
+		private const val HTTP_INTERNAL_ERROR = 500
+		private val NO_STORE_HEADERS = mapOf("Cache-Control" to "no-store")
 	}
 }
