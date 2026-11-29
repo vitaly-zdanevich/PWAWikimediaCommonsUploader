@@ -1,9 +1,10 @@
 import java.io.File
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
 	id("com.android.application")
-	id("org.jetbrains.kotlin.android")
-	id("io.gitlab.arturbosch.detekt")
+	id("dev.detekt")
 }
 
 val pkgJson = file("../../package.json").readText()
@@ -61,11 +62,6 @@ android {
 		targetCompatibility = JavaVersion.VERSION_17
 	}
 
-	kotlinOptions {
-		jvmTarget = "17"
-		allWarningsAsErrors = true
-	}
-
 	lint {
 		abortOnError = true
 		warningsAsErrors = true
@@ -82,10 +78,17 @@ android {
 	}
 }
 
+tasks.withType<KotlinCompile>().configureEach {
+	compilerOptions {
+		jvmTarget.set(JvmTarget.JVM_17)
+		allWarningsAsErrors.set(true)
+	}
+}
+
 detekt {
-	buildUponDefaultConfig = true
+	buildUponDefaultConfig.set(true)
 	config.setFrom(files("../detekt.yml"))
-	ignoreFailures = false
+	ignoreFailures.set(false)
 }
 
 dependencies {
