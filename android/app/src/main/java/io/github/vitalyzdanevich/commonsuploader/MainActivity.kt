@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.provider.MediaStore
-import android.provider.OpenableColumns
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.webkit.CookieManager
@@ -27,18 +26,10 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.core.content.FileProvider
 import java.io.File
-import java.io.IOException
-import java.util.Collections
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : Activity() {
-	private data class SharedItem(
-		val meta: SharedMeta,
-		val uri: Uri,
-	)
-
 	private lateinit var webView: UploadingWebView
+	private lateinit var shareBridge: ShareBridge
 	private var isUploading = false
 	private var isResumed = false
 	private var notificationPermissionAsked = false
@@ -49,12 +40,10 @@ class MainActivity : Activity() {
 	private var pendingGeoOrigin: String? = null
 	private var pendingGeoCallback: GeolocationPermissions.Callback? = null
 
-	private val sharedItems = ConcurrentHashMap<String, SharedItem>()
-	private val pendingShareTokens = Collections.synchronizedList(mutableListOf<String>())
-
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 
+		shareBridge = ShareBridge(contentResolver)
 		val root = createRootContainer()
 		webView = UploadingWebView(this).apply {
 			setBackgroundColor(android.graphics.Color.BLACK)
@@ -69,58 +58,14 @@ class MainActivity : Activity() {
 		configureWebView()
 
 		setContentView(root)
-		handleShareIntent(intent)
+		shareBridge.handleIntent(intent)
 		webView.loadUrl(AppRouting.APP_URL)
-	}
-
-	private fun createRootContainer(): FrameLayout {
-		return FrameLayout(this).apply {
-			setBackgroundColor(android.graphics.Color.BLACK)
-			setOnApplyWindowInsetsListener { view, insets ->
-				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-					val bars = insets.getInsets(
-						WindowInsets.Type.systemBars() or WindowInsets.Type.ime(),
-					)
-					view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-				} else {
-					@Suppress("DEPRECATION")
-					view.setPadding(
-						insets.systemWindowInsetLeft,
-						insets.systemWindowInsetTop,
-						insets.systemWindowInsetRight,
-						insets.systemWindowInsetBottom,
-					)
-				}
-				insets
-			}
-		}
-	}
-
-	@SuppressLint("SetJavaScriptEnabled")
-	private fun configureWebView() {
-		with(webView.settings) {
-			javaScriptEnabled = true
-			domStorageEnabled = true
-			allowFileAccess = true
-			allowContentAccess = true
-			mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-			setSupportMultipleWindows(true)
-			setGeolocationEnabled(true)
-		}
-
-		val cookies = CookieManager.getInstance()
-		cookies.setAcceptCookie(true)
-		cookies.setAcceptThirdPartyCookies(webView, true)
-
-		webView.addJavascriptInterface(AndroidBridge(), "AndroidUploader")
-		webView.webViewClient = createWebViewClient()
-		webView.webChromeClient = createWebChromeClient()
 	}
 
 	override fun onNewIntent(intent: Intent) {
 		super.onNewIntent(intent)
 		setIntent(intent)
-		if (handleShareIntent(intent)) {
+		if (shareBridge.handleIntent(intent)) {
 			webView.evaluateJavascript(
 				"window.__onAndroidShared && window.__onAndroidShared()",
 				null,
@@ -196,6 +141,50 @@ class MainActivity : Activity() {
 		}
 	}
 
+	private fun createRootContainer(): FrameLayout {
+		return FrameLayout(this).apply {
+			setBackgroundColor(android.graphics.Color.BLACK)
+			setOnApplyWindowInsetsListener { view, insets ->
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+					val bars = insets.getInsets(
+						WindowInsets.Type.systemBars() or WindowInsets.Type.ime(),
+					)
+					view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+				} else {
+					@Suppress("DEPRECATION")
+					view.setPadding(
+						insets.systemWindowInsetLeft,
+						insets.systemWindowInsetTop,
+						insets.systemWindowInsetRight,
+						insets.systemWindowInsetBottom,
+					)
+				}
+				insets
+			}
+		}
+	}
+
+	@SuppressLint("SetJavaScriptEnabled")
+	private fun configureWebView() {
+		with(webView.settings) {
+			javaScriptEnabled = true
+			domStorageEnabled = true
+			allowFileAccess = true
+			allowContentAccess = true
+			mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+			setSupportMultipleWindows(true)
+			setGeolocationEnabled(true)
+		}
+
+		val cookies = CookieManager.getInstance()
+		cookies.setAcceptCookie(true)
+		cookies.setAcceptThirdPartyCookies(webView, true)
+
+		webView.addJavascriptInterface(AndroidBridge(), "AndroidUploader")
+		webView.webViewClient = createWebViewClient()
+		webView.webChromeClient = createWebChromeClient()
+	}
+
 	private fun collectPickerUris(data: Intent?, captureUri: Uri?): List<Uri> {
 		val uris = mutableListOf<Uri>()
 		val clip = data?.clipData
@@ -224,44 +213,8 @@ class MainActivity : Activity() {
 			request: WebResourceRequest?,
 		): WebResourceResponse? {
 			val uri = request?.url ?: return null
-			val token = AppRouting.extractSharedToken(uri.host, uri.path) ?: return null
-			val item = sharedItems.remove(token)
-				?: return plainErrorResponse(HTTP_NOT_FOUND, "Not Found")
-			return openSharedResponse(item)
+			return shareBridge.intercept(uri.host, uri.path)
 		}
-	}
-
-	private fun openSharedResponse(item: SharedItem): WebResourceResponse {
-		return try {
-			val stream = contentResolver.openInputStream(item.uri)
-			if (stream == null) {
-				plainErrorResponse(HTTP_NOT_FOUND, "Not Found")
-			} else {
-				WebResourceResponse(
-					item.meta.type,
-					null,
-					HTTP_OK,
-					"OK",
-					NO_STORE_HEADERS,
-					stream,
-				)
-			}
-		} catch (_: IOException) {
-			plainErrorResponse(HTTP_INTERNAL_ERROR, "Read Error")
-		} catch (_: SecurityException) {
-			plainErrorResponse(HTTP_INTERNAL_ERROR, "Permission Error")
-		}
-	}
-
-	private fun plainErrorResponse(status: Int, reason: String): WebResourceResponse {
-		return WebResourceResponse(
-			"text/plain",
-			"utf-8",
-			status,
-			reason,
-			NO_STORE_HEADERS,
-			"".byteInputStream(),
-		)
 	}
 
 	private fun createWebChromeClient(): WebChromeClient = object : WebChromeClient() {
@@ -377,68 +330,6 @@ class MainActivity : Activity() {
 		}
 	}
 
-	private fun handleShareIntent(intent: Intent?): Boolean {
-		val uris = extractSharedUris(intent)
-		if (uris.isEmpty()) return false
-
-		val now = System.currentTimeMillis()
-		for (uri in uris) {
-			val token = UUID.randomUUID().toString()
-			val mimeType = contentResolver.getType(uri) ?: intent?.type ?: "application/octet-stream"
-			val name = queryDisplayName(uri) ?: AppRouting.defaultSharedName(mimeType, now)
-			val meta = SharedMeta(token = token, name = name, type = mimeType, lastModified = now)
-			sharedItems[token] = SharedItem(meta = meta, uri = uri)
-			pendingShareTokens.add(token)
-		}
-		return true
-	}
-
-	private fun extractSharedUris(intent: Intent?): List<Uri> {
-		if (intent == null) return emptyList()
-		return when (intent.action) {
-			Intent.ACTION_SEND -> listOfNotNull(readSingleStreamUri(intent))
-			Intent.ACTION_SEND_MULTIPLE -> readMultipleStreamUris(intent)
-			else -> emptyList()
-		}
-	}
-
-	private fun readSingleStreamUri(intent: Intent): Uri? {
-		return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-			intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-		} else {
-			@Suppress("DEPRECATION")
-			intent.getParcelableExtra(Intent.EXTRA_STREAM)
-		}
-	}
-
-	private fun readMultipleStreamUris(intent: Intent): List<Uri> {
-		val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-			intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-		} else {
-			@Suppress("DEPRECATION")
-			intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
-		}
-		return list.orEmpty()
-	}
-
-	private fun queryDisplayName(uri: Uri): String? {
-		return try {
-			contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-				?.use { cursor ->
-					if (cursor.moveToFirst()) {
-						val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-						if (idx >= 0) cursor.getString(idx) else null
-					} else {
-						null
-					}
-				}
-		} catch (_: SecurityException) {
-			null
-		} catch (_: IllegalArgumentException) {
-			null
-		}
-	}
-
 	private fun openExternal(uri: Uri) {
 		try {
 			startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -488,24 +379,12 @@ class MainActivity : Activity() {
 		}
 
 		@JavascriptInterface
-		fun takeSharedMeta(): String {
-			val tokens = synchronized(pendingShareTokens) {
-				val copy = pendingShareTokens.toList()
-				pendingShareTokens.clear()
-				copy
-			}
-			val metas = tokens.mapNotNull { sharedItems[it]?.meta }
-			return AppRouting.serializeSharedMeta(metas)
-		}
+		fun takeSharedMeta(): String = shareBridge.takeMetaJson()
 	}
 
 	companion object {
 		private const val REQ_FILE_CHOOSER = 1001
 		private const val REQ_NOTIFICATIONS = 1002
 		private const val REQ_LOCATION = 1003
-		private const val HTTP_OK = 200
-		private const val HTTP_NOT_FOUND = 404
-		private const val HTTP_INTERNAL_ERROR = 500
-		private val NO_STORE_HEADERS = mapOf("Cache-Control" to "no-store")
 	}
 }
