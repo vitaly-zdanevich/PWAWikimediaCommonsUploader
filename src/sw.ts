@@ -110,6 +110,8 @@ export function initSw(
 	sw.addEventListener('fetch', (e) => {
 		const req = e.request;
 		const url = new URL(req.url);
+		// Let the Android APK wrapper's WebViewClient intercept native shared content URIs directly.
+		if (url.pathname.includes('/__android_shared__/')) return;
 		if (req.method === 'POST' && url.origin === location.origin && url.pathname.endsWith('/share-target/')) {
 			e.respondWith(
 				(async () => {

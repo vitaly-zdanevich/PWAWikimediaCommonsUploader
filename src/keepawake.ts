@@ -1,8 +1,8 @@
-// Prefer the Wake Lock API (Android, iOS 16.4+). Older iOS falls back to a
-// hidden video with a SILENT AUDIO TRACK, unmuted: iOS 15 does not count
-// muted/audio-less playback as media, optimizes away short looped videos, and
-// may ignore detached elements — hence the 30 s clip, the manual rewind
-// instead of `loop`, and the in-DOM 2px element (the NoSleep.js lessons).
+// Prefer the native Android Foreground Service bridge when running inside the
+// APK wrapper (keeps uploads running with the screen off without touching audio
+// focus). Otherwise use the Wake Lock API (Android, iOS 16.4+) with an older
+// iOS hidden-video fallback (the NoSleep.js lessons).
+import { androidBridge } from './android';
 
 interface WakeLockSentinelLike {
 	release(): Promise<void>;
@@ -46,6 +46,11 @@ function playVideo(): void {
 
 export function keepAwake(on: boolean): void {
 	wanted = on;
+	const bridge = androidBridge();
+	if (bridge) {
+		bridge.setUploading(on);
+		return;
+	}
 	if (!on) {
 		if (sentinel) {
 			void sentinel.release().catch(() => undefined);

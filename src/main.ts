@@ -1,4 +1,5 @@
 import './style.css';
+import { androidBridge, takeAndroidSharedFiles } from './android';
 import { dbSaveState, takeSharedFiles } from './idb';
 import { handleRedirect } from './oauth';
 import {
@@ -23,7 +24,8 @@ import type { Entry } from './types';
 import { initUi, setStartupError } from './ui/app';
 
 async function pickupShared(): Promise<void> {
-	const files = await takeSharedFiles();
+	const [pwaFiles, androidFiles] = await Promise.all([takeSharedFiles(), takeAndroidSharedFiles()]);
+	const files = pwaFiles.concat(androidFiles);
 	if (files.length) addFiles(files);
 }
 
@@ -36,7 +38,8 @@ function postSw(msg: unknown): void {
 }
 
 function handOffToSw(): void {
-	if (!('serviceWorker' in navigator)) return;
+	// Inside the Android APK wrapper, the Foreground Service keeps the WebView alive directly.
+	if (androidBridge() || !('serviceWorker' in navigator)) return;
 	const hasPending = entries.some((e) => e.status === 'pending' || e.status === 'uploading');
 	if (!hasPending) return;
 	const state = exportStorageSnapshot();
@@ -54,6 +57,10 @@ function handOffToSw(): void {
 }
 
 async function returnFromSw(): Promise<void> {
+	if (androidBridge()) {
+		resume();
+		return;
+	}
 	await syncFromDb();
 	if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
 		setSwRunning(false);
@@ -83,6 +90,9 @@ async function init(): Promise<void> {
 	await restoreFromDb();
 	await pickupShared();
 	initUi();
+	(window as Window & { __onAndroidShared?: () => void }).__onAndroidShared = () => {
+		void pickupShared();
+	};
 	if ('serviceWorker' in navigator) {
 		void navigator.serviceWorker.ready
 			.then((r) => {

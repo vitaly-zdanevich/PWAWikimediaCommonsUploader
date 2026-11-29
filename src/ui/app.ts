@@ -1,6 +1,7 @@
+import { androidBridge } from '../android';
 import { startLogin } from '../oauth';
 import { getAccountsState, getActiveAccount, getPrefs } from '../prefs';
-import { setOnUpdate } from '../queue';
+import { entries, isRunning, setOnUpdate } from '../queue';
 import { clear, el } from './dom';
 import { patchEntry, renderFiles } from './filesview';
 import { renderPrefs } from './prefsview';
@@ -69,7 +70,22 @@ export function rerender(): void {
 	startupError = '';
 }
 
+function syncAndroidStatus(): void {
+	const bridge = androidBridge();
+	if (!bridge?.setStatus || !isRunning()) return;
+	const total = entries.filter((x) => x.status !== 'new').length;
+	if (!total) return;
+	const done = entries.filter((x) => x.status === 'done').length;
+	const active = entries.find((x) => x.status === 'uploading');
+	const detail = active?.progressText ? ` (${active.progressText})` : '';
+	bridge.setStatus(`Uploading ${Math.min(done + 1, total)}/${total}${detail}`);
+}
+
 export function initUi(): void {
-	setOnUpdate((e) => (e ? patchEntry(e) : rerender()));
+	setOnUpdate((e) => {
+		if (e) patchEntry(e);
+		else rerender();
+		syncAndroidStatus();
+	});
 	rerender();
 }

@@ -258,6 +258,19 @@ chunk and each publish counts as one). When throttled (HTTP 429), the app pauses
 queue and retries automatically; large batches may take a while. Users in the
 `autopatrolled` group on Commons are effectively unlimited.
 
+## Android APK wrapper
+
+For uploading large batches on Android with the screen turned off and without
+interrupting music, [`android/`](android/) provides a minimal Kotlin `WebView`
+wrapper around the deployed PWA. While uploads run, it holds an Android
+Foreground Service (`dataSync`) with a `PARTIAL_WAKE_LOCK`, `WifiLock`, and
+silent progress notification—without playing audio or touching audio focus. It
+also supports the Android Share Sheet (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`),
+multi-file picking, camera photo/video capture, and geolocation for Nearby.
+
+GitHub Actions builds the APK on every push and attaches it to each versioned
+GitHub Release.
+
 ## Notes on iOS
 
 - Install via Safari → Share → *Add to Home Screen* for full-screen mode.
