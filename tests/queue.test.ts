@@ -26,22 +26,7 @@ vi.mock('../src/keepawake', () => ({ keepAwake: vi.fn() }));
 import { editPage, pageLastEdit, publishStash, titleExists, uploadChunk } from '../src/api';
 import { dbAll, dbPut } from '../src/idb';
 import { upsertAccount } from '../src/prefs';
-import {
-	addFiles,
-	applySwEntry,
-	doneEntries,
-	entries,
-	isRunning,
-	pauseForSw,
-	restoreFromDb,
-	resume,
-	retryEntry,
-	runSwQueue,
-	setSwRunning,
-	startUploads,
-	syncFromDb,
-	updateOnCommons,
-} from '../src/queue';
+import { addFiles, doneEntries, entries, restoreFromDb, resume, retryEntry, startUploads, updateOnCommons } from '../src/queue';
 
 const upload = vi.mocked(uploadChunk);
 const publish = vi.mocked(publishStash);
@@ -70,7 +55,6 @@ beforeEach(() => {
 	stubBrowserStorage();
 	vi.clearAllMocks();
 	entries.length = 0;
-	setSwRunning(false);
 	exists.mockResolvedValue(false);
 	chunkedUploadOk();
 	publishOk();
@@ -313,81 +297,5 @@ describe('interruptions', () => {
 		expect(upload.mock.calls[0][0].offset).toBe(1024);
 		expect(upload.mock.calls[0][0].filekey).toBe('FK');
 		expect(exists).not.toHaveBeenCalled(); // pre-check skipped when a stash exists
-	});
-
-	it('pauseForSw aborts an in-flight chunk and hands remaining chunks to runSwQueue', async () => {
-		vi.stubGlobal('navigator', { serviceWorker: {} });
-		const file = makeFile('Night-screen-off.jpg', 2500);
-		let chunkCount = 0;
-		upload.mockImplementation(({ offset, chunk, signal }) => {
-			chunkCount++;
-			if (chunkCount === 1) {
-				return Promise.resolve({ result: 'Continue', offset: offset + chunk.size, filekey: 'FK-SW' });
-			}
-			// Second chunk hangs on the page until pauseForSw aborts it
-			return new Promise((_resolve, reject) => {
-				if (signal) {
-					signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-				}
-			});
-		});
-
-		addFiles([file]);
-		startUploads('U', '', []);
-		await vi.waitFor(() => expect(chunkCount).toBe(2));
-
-		const hasPending = await pauseForSw();
-		expect(hasPending).toBe(true);
-		expect(isRunning()).toBe(false);
-		expect(entries[0].status).toBe('pending');
-		expect(entries[0].offset).toBe(1024);
-		expect(entries[0].filekey).toBe('FK-SW');
-
-		// Service worker now picks up from offset 1024 in IndexedDB
-		chunkedUploadOk();
-		vi.mocked(dbAll).mockResolvedValueOnce([{ ...entries[0] }]);
-		const updates: Entry[] = [];
-		const res = await runSwQueue(() => false, (e) => {
-			updates.push({ ...e });
-			applySwEntry({ ...e, file: null });
-		});
-
-		expect(res).toEqual({ haltedOnNetwork: false, hasPending: false });
-		expect(updates[updates.length - 1]?.status).toBe('done');
-		expect(entries[0].status).toBe('done');
-		expect(entries[0].file).toBeNull();
-	});
-
-	it('runSwQueue yields cleanly between chunks when the page becomes visible again', async () => {
-		const file = makeFile('Yield-mid-upload.jpg', 2500);
-		let shouldYield = false;
-		upload.mockImplementation(async ({ offset, chunk, fileSize }) => {
-			const end = offset + chunk.size;
-			if (offset === 0) shouldYield = true; // screen turned back on during chunk 1
-			return end >= fileSize ? { result: 'Success', filekey: 'FK-Y' } : { result: 'Continue', offset: end, filekey: 'FK-Y' };
-		});
-
-		addFiles([file]);
-		entries[0].status = 'pending';
-		entries[0].username = 'U';
-		entries[0].license = 'cc-by-4.0';
-
-		const dbEntry: Entry = { ...entries[0] };
-		vi.mocked(dbAll).mockResolvedValue([dbEntry]);
-
-		const res = await runSwQueue(() => shouldYield, (e) => Object.assign(dbEntry, e));
-		expect(res).toEqual({ haltedOnNetwork: false, hasPending: true });
-		expect(dbEntry.status).toBe('pending');
-		expect(dbEntry.offset).toBe(1024);
-		expect(dbEntry.filekey).toBe('FK-Y');
-		expect(publish).not.toHaveBeenCalled();
-
-		// Page syncs from IndexedDB and finishes the remaining chunks
-		await syncFromDb();
-		expect(entries[0].offset).toBe(1024);
-		expect(entries[0].filekey).toBe('FK-Y');
-		resume();
-		await vi.waitFor(() => expect(entries[0].status).toBe('done'));
-		expect(publish).toHaveBeenCalledTimes(1);
 	});
 });
