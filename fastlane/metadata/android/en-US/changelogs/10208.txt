@@ -1,0 +1,1 @@
+- Clarify .jpeg to .jpg filename shortening in the F-Droid app description

@@ -19,7 +19,7 @@ Smart categories and naming:
 - Namify: renames GPS-tagged files from EXIF date, coordinates, and camera model so you can upload quickly and rename later
 - Category autocompletion combining your saved categories and live Commons prefix search; tap any category chip to open it on Commons
 - Global filename prefix and batch categories, plus per-file title, description, license (CC BY 4.0, CC BY-SA 4.0, CC0), extra categories, and full-width photo preview
-- Highlights generic camera filenames rejected by Commons (IMG_*, DSC*, PXL_*, UUIDs, digits-only) until renamed or prefixed, and shortens JPEG extensions to .jpg
+- Highlights generic camera filenames rejected by Commons (IMG_*, DSC*, PXL_*, UUIDs, digits-only) until renamed or prefixed, and shortens .jpeg file extensions to .jpg
 
 Workflow and editing:
 - OAuth 2.0 PKCE sign-in directly to Wikimedia Commons with multi-account switching
