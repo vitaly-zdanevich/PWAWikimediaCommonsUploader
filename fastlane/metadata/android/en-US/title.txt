@@ -1,1 +1,1 @@
-PWA Uploader
+Wikimedia Commons PWA uploader by Vitaly Zdanevich

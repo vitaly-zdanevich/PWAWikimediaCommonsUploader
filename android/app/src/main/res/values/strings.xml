@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="app_name">PWA Uploader</string>
+	<string name="app_name">Wikimedia Commons PWA uploader by Vitaly Zdanevich</string>
 	<string name="upload_channel_name">Wikimedia Commons uploads</string>
 	<string name="upload_notification_title">Uploading to Wikimedia Commons</string>
 	<string name="upload_notification_text">Uploads continue while the screen is off</string>

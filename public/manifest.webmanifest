@@ -1,5 +1,5 @@
 {
-	"name": "PWA Uploader",
+	"name": "Wikimedia Commons PWA uploader by Vitaly Zdanevich",
 	"short_name": "PWA Uploader",
 	"description": "Upload photos and videos to Wikimedia Commons",
 	"id": "./",
