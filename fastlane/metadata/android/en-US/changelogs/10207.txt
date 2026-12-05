@@ -1,0 +1,1 @@
+- Expand F-Droid app description to cover automatic format conversion, EXIF GPS category suggestions, Nearby, Namify, post-upload editing, and PWA availability

@@ -1,12 +1,29 @@
-Upload your own photos and videos to Wikimedia Commons.
+Upload photos and videos to Wikimedia Commons.
 
-A web version (PWA) is available at https://vitaly-zdanevich.github.io/PWAWikimediaCommonsUploader/ with the same features. This Android app exists only to allow uploads to continue with the screen turned off (without interrupting music playback), which mobile browsers restrict.
+A web version (PWA) with the same functionality is available at https://vitaly-zdanevich.github.io/PWAWikimediaCommonsUploader/. This Android app exists only to allow uploads to continue with the screen turned off (without interrupting music playback), which mobile browsers restrict.
 
-Features:
-- Resumable chunked uploads (16 MB chunks) backed by IndexedDB — continues after network drops, switching apps, or restarts
-- Background screen-off uploads via an Android Foreground Service with a silent progress notification
-- OAuth 2.0 PKCE login directly to Wikimedia Commons with multi-account switching
-- Share photos and videos straight from your gallery via the Android Share Sheet, or pick/capture files in-app
-- Bulk filename prefix, EXIF GPS coordinate naming (Namify), nearby Commons category suggestions via Wikidata, and per-file descriptions, categories, and licenses (CC BY 4.0, CC BY-SA 4.0, CC0)
-- Automatic conversion of unsupported formats (HEIC, AVIF, MP4, MOV, RAW, and more) via the open-source Wikimedia Toolforge converter
-- Edit description, categories, and license of already-uploaded files on Commons
+Resumable screen-off uploads:
+- Runs an Android Foreground Service with a silent progress notification so large batches keep uploading with the screen off and never pause music
+- Chunked, resumable uploads (16 MB chunks) backed by IndexedDB — queue and file bytes survive network drops, switching apps, and device restarts
+- Handles Wikimedia Commons rate limits (HTTP 429) automatically by pausing and retrying
+
+Automatic format conversion:
+- Automatically converts proprietary and Commons-unsupported formats via the open-source companion conversion service on Wikimedia Toolforge
+- Unsupported images (HEIC/HEIF, AVIF, BMP, camera RAW, and more) are converted to WebP
+- Unsupported videos (MP4, MOV, and more) are remuxed when their codecs are already compatible, or converted to WebM (AV1 video + Opus audio)
+- Formats already accepted by Commons upload directly from your device
+
+Smart categories and naming:
+- Automatic EXIF GPS category suggestions: reading GPS metadata from the first added photo proposes the closest Wikimedia Commons categories within 25 km via Wikidata as one-tap chips
+- Nearby lookup: finds the closest Commons categories via Wikidata using EXIF GPS or device geolocation, ordered by distance with direction arrows and distance in meters
+- Namify: renames GPS-tagged files from EXIF date, coordinates, and camera model so you can upload quickly and rename later
+- Category autocompletion combining your saved categories and live Commons prefix search; tap any category chip to open it on Commons
+- Global filename prefix and batch categories, plus per-file title, description, license (CC BY 4.0, CC BY-SA 4.0, CC0), extra categories, and full-width photo preview
+- Highlights generic camera filenames rejected by Commons (IMG_*, DSC*, PXL_*, UUIDs, digits-only) until renamed or prefixed, and shortens JPEG extensions to .jpg
+
+Workflow and editing:
+- OAuth 2.0 PKCE sign-in directly to Wikimedia Commons with multi-account switching
+- Share photos and videos straight from your gallery via the Android Share Sheet, pick multiple files, capture with the camera, or paste from the clipboard
+- Edit description, categories, and license of already-uploaded files on Commons (safely refuses to overwrite if another user edited the page since)
+- Clear Commons error reports with clickable links for taken filenames or duplicate files (same SHA-1); after renaming, retry republishes without re-uploading
+- Fast text-only queue by default (optional thumbnails in Preferences), pure black dark mode, and one-tap copy of uploaded direct file URLs or Commons page URLs
