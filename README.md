@@ -258,18 +258,36 @@ chunk and each publish counts as one). When throttled (HTTP 429), the app pauses
 queue and retries automatically; large batches may take a while. Users in the
 `autopatrolled` group on Commons are effectively unlimited.
 
-## Android APK wrapper
+## Android APK wrapper & F-Droid
 
 For uploading large batches on Android with the screen turned off and without
 interrupting music, [`android/`](android/) provides a minimal Kotlin `WebView`
-wrapper around the deployed PWA. While uploads run, it holds an Android
-Foreground Service (`dataSync`) with a `PARTIAL_WAKE_LOCK`, `WifiLock`, and
-silent progress notification—without playing audio or touching audio focus. It
-also supports the Android Share Sheet (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`),
-multi-file picking, camera photo/video capture, and geolocation for Nearby.
+wrapper that bundles the built web app (`dist/`) locally inside APK assets (zero
+remote JS loading) and serves it under the canonical OAuth origin. While uploads
+run, it holds an Android Foreground Service (`dataSync`) with a
+`PARTIAL_WAKE_LOCK`, `WifiLock`, and silent progress notification—without
+playing audio or touching audio focus. It also supports the Android Share Sheet
+(`ACTION_SEND` / `ACTION_SEND_MULTIPLE`), multi-file picking, camera photo/video
+capture, and geolocation for Nearby.
 
-GitHub Actions builds the APK on every push and attaches it to each versioned
-GitHub Release.
+GitHub Actions builds the APK on every push and creates a tagged GitHub Release
+(`v<version>`) whenever the version is bumped.
+
+### Publishing & automatic updates on F-Droid
+
+The repo is pre-configured for official F-Droid builds from source:
+- Local bundled web assets (`assets/www/`, no remote code execution)
+- `dependenciesInfo { includeInApk = false; includeInBundle = false }`
+- Verified Gradle wrapper properties (`android/gradle/wrapper/gradle-wrapper.properties`)
+- Fastlane store metadata and changelogs (`fastlane/metadata/android/en-US/`)
+- Ready-to-submit recipe: [`fdroid/io.github.vitalyzdanevich.commonsuploader.yml`](fdroid/io.github.vitalyzdanevich.commonsuploader.yml)
+
+One-time submission: fork [`fdroid/fdroiddata`](https://gitlab.com/fdroid/fdroiddata),
+copy `fdroid/io.github.vitalyzdanevich.commonsuploader.yml` to
+`metadata/io.github.vitalyzdanevich.commonsuploader.yml`, and open a Merge
+Request. After acceptance, every version bump pushed to `main` causes CI to
+create a new `v<version>` Git tag, which F-Droid's `AutoUpdateMode: Version v%v`
+/ `UpdateCheckMode: Tags` bot automatically picks up and builds from source.
 
 ## Notes on iOS
 

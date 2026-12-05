@@ -30,6 +30,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run check:versions
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -95,6 +96,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -102,6 +107,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.9.3'
+      - name: Build bundled web assets
+        run: |
+          npm ci
+          npm run build
       - name: Lint, test, and build APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -112,14 +121,19 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          else
+            export ANDROID_DEBUG_SIGN_RELEASE=true
           fi
           gradle -p android detekt testDebugUnitTest lintRelease assembleRelease
-      - name: Stage APK
+      - name: Verify bundled offline assets and stage APK
         id: apk
         run: |
+          APK_IN="android/app/build/outputs/apk/release/app-release.apk"
+          unzip -l "$APK_IN" | grep -q "assets/www/index.html"
+          ! unzip -l "$APK_IN" | grep -q "assets/www/sw.js"
           VER=$(node -p "require('./package.json').version")
           OUT="pwa-wikimedia-commons-uploader-v${VER}.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "$OUT"
+          cp "$APK_IN" "$OUT"
           echo "file=$OUT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
@@ -143,10 +157,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VER=$(node -p "require('./package.json').version")
+          VERCODE=$(node -e "const [a,b,c]='${VER}'.split('.').map(Number); console.log(a*10000+b*100+c)")
           TAG="v${VER}"
           APK="pwa-wikimedia-commons-uploader-v${VER}.apk"
+          CHANGELOG="fastlane/metadata/android/en-US/changelogs/${VERCODE}.txt"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
+          elif [ -f "$CHANGELOG" ]; then
+            gh release create "$TAG" "$APK" --title "$TAG" --notes-file "$CHANGELOG"
           else
             gh release create "$TAG" "$APK" --title "$TAG" --notes "Android APK wrapper for PWA Wikimedia Commons Uploader ${TAG}."
           fi

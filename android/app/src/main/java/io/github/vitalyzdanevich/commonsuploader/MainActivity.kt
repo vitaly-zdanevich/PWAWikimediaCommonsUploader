@@ -30,6 +30,7 @@ import java.io.File
 class MainActivity : Activity() {
 	private lateinit var webView: UploadingWebView
 	private lateinit var shareBridge: ShareBridge
+	private lateinit var localAssetServer: LocalAssetServer
 	private var isUploading = false
 	private var isResumed = false
 	private var notificationPermissionAsked = false
@@ -44,6 +45,7 @@ class MainActivity : Activity() {
 		super.onCreate(savedInstanceState)
 
 		shareBridge = ShareBridge(contentResolver)
+		localAssetServer = LocalAssetServer(assets)
 		val root = createRootContainer()
 		webView = UploadingWebView(this).apply {
 			setBackgroundColor(android.graphics.Color.BLACK)
@@ -214,6 +216,7 @@ class MainActivity : Activity() {
 		): WebResourceResponse? {
 			val uri = request?.url ?: return null
 			return shareBridge.intercept(uri.host, uri.path)
+				?: localAssetServer.intercept(uri.host, uri.path)
 		}
 	}
 

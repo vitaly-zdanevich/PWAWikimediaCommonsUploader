@@ -1,0 +1,10 @@
+Upload your own photos and videos to Wikimedia Commons directly from Android, including with the screen turned off and without interrupting music playback.
+
+Features:
+- Resumable chunked uploads (16 MB chunks) backed by IndexedDB — continues after network drops, switching apps, or restarts
+- Background screen-off uploads via an Android Foreground Service with a silent progress notification
+- OAuth 2.0 PKCE login directly to Wikimedia Commons with multi-account switching
+- Share photos and videos straight from your gallery via the Android Share Sheet, or pick/capture files in-app
+- Bulk filename prefix, EXIF GPS coordinate naming (Namify), nearby Commons category suggestions via Wikidata, and per-file descriptions, categories, and licenses (CC BY 4.0, CC BY-SA 4.0, CC0)
+- Automatic conversion of unsupported formats (HEIC, AVIF, MP4, MOV, RAW, and more) via the open-source Wikimedia Toolforge converter
+- Edit description, categories, and license of already-uploaded files on Commons

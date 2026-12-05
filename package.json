@@ -1,6 +1,6 @@
 {
 	"name": "pwa-wikimedia-commons-uploader",
-	"version": "1.2.4",
+	"version": "1.2.5",
 	"private": true,
 	"license": "MIT",
 	"type": "module",
@@ -11,6 +11,7 @@
 		"lint": "eslint .",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
+		"check:versions": "node scripts/check-versions.mjs",
 		"icons": "node scripts/icons.mjs"
 	},
 	"devDependencies": {

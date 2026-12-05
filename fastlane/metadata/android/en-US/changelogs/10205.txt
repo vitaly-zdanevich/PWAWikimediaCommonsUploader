@@ -1,0 +1,3 @@
+- Bundle the web app locally inside the APK for offline startup and F-Droid compliance
+- Strip Google's encrypted DependencyInfo block from the APK
+- Add Fastlane metadata and Gradle wrapper config for automated F-Droid builds

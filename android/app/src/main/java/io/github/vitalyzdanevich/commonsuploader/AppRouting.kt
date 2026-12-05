@@ -15,6 +15,7 @@ object AppRouting {
 	const val APP_PATH_PREFIX = "/PWAWikimediaCommonsUploader"
 	const val APP_URL = "https://$APP_HOST$APP_PATH_PREFIX/"
 	const val SHARED_PATH_MARKER = "/__android_shared__/"
+	private const val ASSETS_ROOT = "www"
 
 	private val OAUTH_HOSTS = setOf(
 		"meta.wikimedia.org",
@@ -28,6 +29,38 @@ object AppRouting {
 		if (host != APP_HOST) return false
 		val p = path.orEmpty()
 		return p == APP_PATH_PREFIX || p.startsWith("$APP_PATH_PREFIX/")
+	}
+
+	fun isAppAssetUrl(host: String?, path: String?): Boolean {
+		if (host != APP_HOST || path.isNullOrEmpty()) return false
+		if (path.contains(SHARED_PATH_MARKER)) return false
+		return path == APP_PATH_PREFIX || path.startsWith("$APP_PATH_PREFIX/")
+	}
+
+	fun resolveLocalAssetPath(host: String?, path: String?): String? {
+		if (!isAppAssetUrl(host, path)) return null
+		val suffix = path.orEmpty().removePrefix(APP_PATH_PREFIX).trimStart('/')
+		if (suffix.isEmpty()) return "$ASSETS_ROOT/index.html"
+		if (suffix.contains('\\')) return null
+		val segments = suffix.split('/')
+		if (segments.any { it.isEmpty() || it == "." || it == ".." }) return null
+		return "$ASSETS_ROOT/$suffix"
+	}
+
+	fun mimeTypeForAsset(assetPath: String): String {
+		return when (assetPath.substringAfterLast('.', "").lowercase()) {
+			"html" -> "text/html"
+			"js", "mjs" -> "application/javascript"
+			"css" -> "text/css"
+			"webmanifest" -> "application/manifest+json"
+			"json" -> "application/json"
+			"svg" -> "image/svg+xml"
+			"png" -> "image/png"
+			"ico" -> "image/x-icon"
+			"mp4" -> "video/mp4"
+			"m4a" -> "audio/mp4"
+			else -> "application/octet-stream"
+		}
 	}
 
 	fun extractSharedToken(host: String?, path: String?): String? {

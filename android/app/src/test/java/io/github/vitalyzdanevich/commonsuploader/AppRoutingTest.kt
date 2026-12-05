@@ -37,6 +37,68 @@ class AppRoutingTest {
 	}
 
 	@Test
+	fun resolveLocalAssetPathMapsAppRoutesAndBlocksTraversal() {
+		assertEquals(
+			"www/index.html",
+			AppRouting.resolveLocalAssetPath(
+				"vitaly-zdanevich.github.io",
+				"/PWAWikimediaCommonsUploader/",
+			),
+		)
+		assertEquals(
+			"www/index.html",
+			AppRouting.resolveLocalAssetPath(
+				"vitaly-zdanevich.github.io",
+				"/PWAWikimediaCommonsUploader",
+			),
+		)
+		assertEquals(
+			"www/assets/index-abc.js",
+			AppRouting.resolveLocalAssetPath(
+				"vitaly-zdanevich.github.io",
+				"/PWAWikimediaCommonsUploader/assets/index-abc.js",
+			),
+		)
+		assertTrue(
+			AppRouting.isAppAssetUrl(
+				"vitaly-zdanevich.github.io",
+				"/PWAWikimediaCommonsUploader/../secret",
+			),
+		)
+		assertNull(
+			AppRouting.resolveLocalAssetPath(
+				"vitaly-zdanevich.github.io",
+				"/PWAWikimediaCommonsUploader/../secret",
+			),
+		)
+		assertNull(
+			AppRouting.resolveLocalAssetPath(
+				"vitaly-zdanevich.github.io",
+				"/PWAWikimediaCommonsUploader/__android_shared__/tok-1",
+			),
+		)
+		assertFalse(
+			AppRouting.isAppAssetUrl(
+				"vitaly-zdanevich.github.io",
+				"/PWAWikimediaCommonsUploader/__android_shared__/tok-1",
+			),
+		)
+		assertNull(AppRouting.resolveLocalAssetPath("commons.wikimedia.org", "/w/api.php"))
+	}
+
+	@Test
+	fun mimeTypeForAssetMatchesBundledWebTypes() {
+		assertEquals("text/html", AppRouting.mimeTypeForAsset("www/index.html"))
+		assertEquals("application/javascript", AppRouting.mimeTypeForAsset("www/assets/index.js"))
+		assertEquals("text/css", AppRouting.mimeTypeForAsset("www/assets/index.css"))
+		assertEquals("application/manifest+json", AppRouting.mimeTypeForAsset("www/manifest.webmanifest"))
+		assertEquals("image/png", AppRouting.mimeTypeForAsset("www/icons/icon-192.png"))
+		assertEquals("image/svg+xml", AppRouting.mimeTypeForAsset("www/icons/icon.svg"))
+		assertEquals("video/mp4", AppRouting.mimeTypeForAsset("www/keepawake.mp4"))
+		assertEquals("application/octet-stream", AppRouting.mimeTypeForAsset("www/unknown.xyz"))
+	}
+
+	@Test
 	fun extractSharedTokenParsesValidTokensAndRejectsTraversal() {
 		assertEquals(
 			"abc-123",

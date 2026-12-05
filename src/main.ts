@@ -151,15 +151,23 @@ async function init(): Promise<void> {
 	});
 	if (navigator.storage?.persist) void navigator.storage.persist().catch(() => undefined);
 	if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-		// reload once when an update takes over, but never mid-work
-		let hadController = Boolean(navigator.serviceWorker.controller);
-		navigator.serviceWorker.addEventListener('controllerchange', () => {
-			postSw({ type: 'sw-state', state: exportStorageSnapshot() });
-			const busy = isRunning() || entries.some((e) => e.status !== 'done' && e.status !== 'error');
-			if (hadController && !busy) location.reload();
-			hadController = true;
-		});
-		navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => undefined);
+		if (androidBridge()) {
+			// The Android APK serves bundled local assets directly; remove any stale SW.
+			void navigator.serviceWorker
+				.getRegistrations()
+				.then((regs) => Promise.all(regs.map((r) => r.unregister())))
+				.catch(() => undefined);
+		} else {
+			// reload once when an update takes over, but never mid-work
+			let hadController = Boolean(navigator.serviceWorker.controller);
+			navigator.serviceWorker.addEventListener('controllerchange', () => {
+				postSw({ type: 'sw-state', state: exportStorageSnapshot() });
+				const busy = isRunning() || entries.some((e) => e.status !== 'done' && e.status !== 'error');
+				if (hadController && !busy) location.reload();
+				hadController = true;
+			});
+			navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => undefined);
+		}
 	}
 }
 
