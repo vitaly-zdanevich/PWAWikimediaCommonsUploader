@@ -1,0 +1,2 @@
+- Rename app and header to "Commons Uploader by Vitaly Zdanevich" with a compact single-line header
+- Remove the username from the top header bar and refresh F-Droid screenshots

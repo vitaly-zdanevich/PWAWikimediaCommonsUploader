@@ -1,6 +1,6 @@
 {
-	"name": "Wikimedia Commons PWA uploader by Vitaly Zdanevich",
-	"short_name": "PWA Uploader",
+	"name": "Commons Uploader by Vitaly Zdanevich",
+	"short_name": "Commons Uploader",
 	"description": "Upload photos and videos to Wikimedia Commons",
 	"id": "./",
 	"start_url": "./",

@@ -1,6 +1,6 @@
 import { androidBridge } from '../android';
 import { startLogin } from '../oauth';
-import { getAccountsState, getActiveAccount, getPrefs } from '../prefs';
+import { getAccountsState, getPrefs } from '../prefs';
 import { entries, isRunning, setOnUpdate } from '../queue';
 import { clear, el } from './dom';
 import { patchEntry, renderFiles } from './filesview';
@@ -24,7 +24,7 @@ function renderLogin(): HTMLElement {
 	return el(
 		'section',
 		{ class: 'login' },
-		el('p', {}, 'Upload your own photos and videos to Wikimedia Commons.'),
+		el('p', {}, 'Upload photos and videos to Wikimedia Commons.'),
 		el('button', { type: 'button', class: 'btn primary', disabled: !hasClient, onclick: () => {
 			startLogin().catch((e: Error) => {
 				err.textContent = e.message;
@@ -39,12 +39,10 @@ function renderLogin(): HTMLElement {
 export function rerender(): void {
 	const app = document.getElementById('app');
 	if (!app) return;
-	const acc = getActiveAccount();
 	const header = el(
 		'header',
 		{},
-		el('h1', {}, 'PWA Uploader'),
-		acc && view === 'files' ? el('span', { class: 'muted user' }, acc.username) : null,
+		el('h1', {}, 'Commons Uploader by Vitaly Zdanevich'),
 		el('button', { type: 'button', class: 'btn small', 'aria-label': 'Preferences', onclick: () =>
 			showView(view === 'prefs' ? 'files' : 'prefs') }, view === 'prefs' ? '← Back' : '⚙'),
 	);
