@@ -1,4 +1,6 @@
-Upload your own photos and videos to Wikimedia Commons directly from Android, including with the screen turned off and without interrupting music playback.
+Upload your own photos and videos to Wikimedia Commons.
+
+A web version (PWA) is available at https://vitaly-zdanevich.github.io/PWAWikimediaCommonsUploader/ with the same features. This Android app exists only to allow uploads to continue with the screen turned off (without interrupting music playback), which mobile browsers restrict.
 
 Features:
 - Resumable chunked uploads (16 MB chunks) backed by IndexedDB — continues after network drops, switching apps, or restarts

@@ -1,8 +1,9 @@
 Categories:
-  - Multimedia
   - Internet
+  - Multimedia
 License: MIT
 AuthorName: Vitaly Zdanevich
+AuthorWebSite: https://github.com/vitaly-zdanevich
 WebSite: https://vitaly-zdanevich.github.io/PWAWikimediaCommonsUploader/
 SourceCode: https://github.com/vitaly-zdanevich/PWAWikimediaCommonsUploader
 IssueTracker: https://github.com/vitaly-zdanevich/PWAWikimediaCommonsUploader/issues
@@ -14,22 +15,21 @@ RepoType: git
 Repo: https://github.com/vitaly-zdanevich/PWAWikimediaCommonsUploader.git
 
 Builds:
-  - versionName: 1.2.5
-    versionCode: 10205
-    commit: v1.2.5
+  - versionName: 1.2.6
+    versionCode: 10206
+    commit: v1.2.6
     subdir: android/app
     sudo:
       - apt-get update
-      - apt-get install -y openjdk-21-jdk-headless npm
-      - update-alternatives --auto java
+      - apt-get install -y npm
+    gradle:
+      - yes
     build:
       - cd ../..
       - npm ci
       - npm run build
-    gradle:
-      - yes
 
-AutoUpdateMode: Version v%v
+AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
-CurrentVersion: 1.2.5
-CurrentVersionCode: 10205
+CurrentVersion: 1.2.6
+CurrentVersionCode: 10206
