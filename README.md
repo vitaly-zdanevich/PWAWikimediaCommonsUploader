@@ -25,6 +25,12 @@ use the companion Rust conversion service on Wikimedia Toolforge.
 > countries (no or limited [Freedom of Panorama](https://commons.wikimedia.org/wiki/Commons:Freedom_of_panorama)) —
 > check before uploading.
 
+## Screenshots
+
+| Upload queue | File editor | Preferences |
+| --- | --- | --- |
+| ![Upload queue](fastlane/metadata/android/en-US/images/phoneScreenshots/01_upload_queue.png) | ![File editor](fastlane/metadata/android/en-US/images/phoneScreenshots/02_file_editor.png) | ![Preferences](fastlane/metadata/android/en-US/images/phoneScreenshots/03_preferences.png) |
+
 ## Features
 
 - OAuth 2.0 login (PKCE, no server), multiple accounts with switching
