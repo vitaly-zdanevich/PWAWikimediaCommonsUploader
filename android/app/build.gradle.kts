@@ -53,8 +53,8 @@ android {
 		applicationId = "io.github.vitalyzdanevich.commonsuploader"
 		minSdk = 26
 		targetSdk = 35
-		versionCode = 10210
-		versionName = "1.2.10"
+		versionCode = 10211
+		versionName = "1.2.11"
 	}
 
 	dependenciesInfo {

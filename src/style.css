@@ -261,7 +261,6 @@ button.sugg {
 }
 
 .file-row {
-	border-bottom: 1px solid var(--line);
 	padding: 8px 0;
 }
 
