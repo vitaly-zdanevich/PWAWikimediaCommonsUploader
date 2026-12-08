@@ -1,0 +1,1 @@
+- Show uploaded/total file counter (e.g. 10/100) above the file list and on the upload button while uploading

@@ -112,6 +112,7 @@ const thumbUrls = new Map<string, string>();
 let copyBar: HTMLElement | null = null;
 let uploadBtn: HTMLButtonElement | null = null;
 let validation: HTMLElement | null = null;
+let progressLine: HTMLElement | null = null;
 
 const IMAGE_NAME = /\.(?:avif|bmp|gif|heic|heif|jpe?g|jxl|png|svg|tiff?|webp)$/i;
 
@@ -188,11 +189,26 @@ function refreshCopyBar(): void {
 	if (copyBar) copyBar.hidden = doneEntries().length === 0;
 }
 
+function refreshProgress(): void {
+	if (!progressLine) return;
+	const total = entries.length;
+	progressLine.hidden = total === 0;
+	if (!total) return;
+	const done = entries.filter((e) => e.status === 'done').length;
+	const failed = entries.filter((e) => e.status === 'error').length;
+	progressLine.textContent = failed ? `${done}/${total} (${failed} failed)` : `${done}/${total}`;
+}
+
 function refreshUploadBtn(): void {
 	if (!uploadBtn) return;
 	const n = entries.filter((e) => e.status === 'new').length;
 	uploadBtn.disabled = n === 0;
-	uploadBtn.textContent = isRunning() && n === 0 ? 'Uploading…' : `⬆️ Upload ${n} file${n === 1 ? '' : 's'}`;
+	if (isRunning() && n === 0) {
+		const done = entries.filter((e) => e.status === 'done').length;
+		uploadBtn.textContent = `Uploading ${done}/${entries.length}…`;
+	} else {
+		uploadBtn.textContent = `⬆️ Upload ${n} file${n === 1 ? '' : 's'}`;
+	}
 }
 
 /** Patches one row in place (status/name/error), so typing elsewhere is not disturbed. */
@@ -204,6 +220,7 @@ export function patchEntry(e: Entry): void {
 	setError(refs, e);
 	syncRowButtons(refs, e);
 	syncNameWarning(refs, e);
+	refreshProgress();
 	refreshCopyBar();
 	refreshUploadBtn();
 }
@@ -476,6 +493,8 @@ export function renderFiles(): HTMLElement {
 			clearFinished();
 		} }, 'Clear finished'),
 	);
+	progressLine = el('div', { class: 'queue-count muted' });
+	refreshProgress();
 	refreshCopyBar();
 	refreshUploadBtn();
 
@@ -520,6 +539,7 @@ export function renderFiles(): HTMLElement {
 		),
 		suggRow,
 		validation,
+		progressLine,
 		el('ul', { class: 'filelist' }, ...entries.map(renderRow)),
 		uploadBtn,
 		copyBar,
