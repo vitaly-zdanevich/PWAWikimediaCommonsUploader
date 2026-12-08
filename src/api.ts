@@ -51,15 +51,12 @@ export function apiPost(
 	fields: Record<string, string>,
 	username: string,
 	blob?: { name: string; data: Blob },
-	signal?: AbortSignal,
 ): Promise<Json> {
 	const fd = new FormData();
 	fd.set('format', 'json');
 	for (const [k, v] of Object.entries(fields)) fd.set(k, v);
 	if (blob) fd.set(blob.name, blob.data, 'chunk.bin');
-	const init: RequestInit = { method: 'POST', body: fd };
-	if (signal) init.signal = signal;
-	return request(`${COMMONS_API}?crossorigin=1`, init, username);
+	return request(`${COMMONS_API}?crossorigin=1`, { method: 'POST', body: fd }, username);
 }
 
 const csrfCache = new Map<string, string>();
@@ -178,7 +175,6 @@ async function uploadPost(
 	fields: Record<string, string>,
 	username: string,
 	chunk?: Blob,
-	signal?: AbortSignal,
 ): Promise<UploadResponse> {
 	const run = async () => {
 		const token = await getCsrfToken(username);
@@ -186,7 +182,6 @@ async function uploadPost(
 			{ action: 'upload', token, ...fields },
 			username,
 			chunk ? { name: 'chunk', data: chunk } : undefined,
-			signal,
 		);
 		return (json.upload ?? {}) as UploadResponse;
 	};
@@ -208,7 +203,6 @@ export function uploadChunk(o: {
 	offset: number;
 	chunk: Blob;
 	filekey?: string;
-	signal?: AbortSignal;
 }): Promise<UploadResponse> {
 	const fields: Record<string, string> = {
 		stash: '1',
@@ -218,7 +212,7 @@ export function uploadChunk(o: {
 		offset: String(o.offset),
 	};
 	if (o.filekey) fields.filekey = o.filekey;
-	return uploadPost(fields, o.username, o.chunk, o.signal);
+	return uploadPost(fields, o.username, o.chunk);
 }
 
 export interface PublishResult {
@@ -235,13 +229,10 @@ export async function publishStash(o: {
 	fileName: string;
 	text: string;
 	comment: string;
-	signal?: AbortSignal;
 }): Promise<PublishResult> {
 	const up = await uploadPost(
 		{ filekey: o.filekey, filename: o.fileName, text: o.text, comment: o.comment },
 		o.username,
-		undefined,
-		o.signal,
 	);
 	if (up.result === 'Success') {
 		return { ok: true, pageUrl: up.imageinfo?.descriptionurl, fileUrl: up.imageinfo?.url };

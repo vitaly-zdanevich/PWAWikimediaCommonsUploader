@@ -19,19 +19,9 @@ export function setOnUpdate(cb: (e?: Entry) => void): void {
 
 let seq = 0;
 let running = false;
-let swRunning = false;
-let runPromise: Promise<void> | null = null;
-let pageAbort: AbortController | null = null;
 
 export function isRunning(): boolean {
-	return running || swRunning;
-}
-
-export function setSwRunning(on: boolean): void {
-	if (swRunning !== on) {
-		swRunning = on;
-		onUpdate();
-	}
+	return running;
 }
 
 export function addFiles(files: ArrayLike<File>): void {
@@ -155,181 +145,61 @@ export function resume(): void {
 }
 
 async function run(): Promise<void> {
-	if (running || swRunning) return;
+	if (running) return;
 	running = true;
-	const ctrl =
-		typeof AbortController !== 'undefined' && typeof navigator !== 'undefined' && 'serviceWorker' in navigator
-			? new AbortController()
-			: null;
-	pageAbort = ctrl;
-	runPromise = (async () => {
-		try {
-			for (;;) {
-				if (ctrl?.signal.aborted) break;
-				const e = entries.find((x) => x.status === 'pending');
-				if (!e) break;
-				const halt = await processEntry(e, ctrl?.signal);
-				if (halt) break; // offline/suspended: online + visibility events resume
-			}
-		} finally {
-			running = false;
-			pageAbort = null;
-			runPromise = null;
-			keepAwake(false);
-			onUpdate();
+	try {
+		for (;;) {
+			const e = entries.find((x) => x.status === 'pending');
+			if (!e) break;
+			const halt = await processEntry(e);
+			if (halt) break; // offline/suspended: online + visibility events resume
 		}
-	})();
-	return runPromise;
-}
-
-/** Aborts any in-flight page upload and flushes pending entries to IndexedDB before the SW takes over. */
-export async function pauseForSw(): Promise<boolean> {
-	const pending = entries.filter((e) => e.status === 'pending' || e.status === 'uploading');
-	if (pageAbort) pageAbort.abort();
-	// Queue IndexedDB writes synchronously before any await so edits on pending
-	// entries flush ahead of the SW's dbAll(), and never overwrite SW progress later.
-	const writes: Promise<unknown>[] = [];
-	for (const e of pending) {
-		if (e.status === 'uploading') e.status = 'pending';
-		writes.push(persist(e));
+	} finally {
+		running = false;
+		keepAwake(false);
+		onUpdate();
 	}
-	if (runPromise) await runPromise;
-	await Promise.all(writes);
-	return pending.length > 0;
-}
-
-function patchInMemory(target: Entry, src: Partial<Entry>): void {
-	if (src.status !== undefined) target.status = src.status;
-	if (src.offset !== undefined) target.offset = src.offset;
-	target.filekey = src.filekey;
-	if (src.finalName !== undefined) target.finalName = src.finalName;
-	target.error = src.error;
-	target.errorLinks = src.errorLinks;
-	target.progressText = src.progressText;
-	if (src.pageUrl !== undefined) target.pageUrl = src.pageUrl;
-	if (src.fileUrl !== undefined) target.fileUrl = src.fileUrl;
-	if (src.status === 'done') target.file = null;
-}
-
-export function applySwEntry(patch: Partial<Entry> & { id: string }): void {
-	const e = entries.find((x) => x.id === patch.id);
-	if (!e) return;
-	patchInMemory(e, patch);
-	onUpdate(e);
-}
-
-export async function syncFromDb(): Promise<void> {
-	const stored = await dbAll();
-	let changed = false;
-	for (const s of stored) {
-		const e = entries.find((x) => x.id === s.id);
-		if (!e) continue;
-		if (!swRunning && s.status === 'uploading') s.status = 'pending';
-		patchInMemory(e, s);
-		changed = true;
-	}
-	if (changed) onUpdate();
-}
-
-export interface SwQueueResult {
-	haltedOnNetwork: boolean;
-	hasPending: boolean;
-}
-
-/** Runs pending uploads from IndexedDB inside the service worker. */
-export async function runSwQueue(
-	shouldYield: () => boolean,
-	onEntry: (e: Entry) => void,
-): Promise<SwQueueResult> {
-	const stored = await dbAll();
-	stored.sort((a, b) => a.seq - b.seq);
-	for (const e of stored) {
-		if (e.status === 'uploading') e.status = 'pending';
-		e.viaConversion = e.viaConversion ?? e.viaLambda ?? requiresConversion(e.origName);
-		delete e.viaLambda;
-	}
-	const notify = (e?: Entry) => {
-		if (e) onEntry(e);
-	};
-	let haltedOnNetwork = false;
-	for (;;) {
-		if (shouldYield()) break;
-		const e = stored.find((x) => x.status === 'pending');
-		if (!e) break;
-		const halt = await processEntry(e, undefined, shouldYield, notify);
-		if (halt) {
-			haltedOnNetwork = !shouldYield();
-			break;
-		}
-	}
-	return {
-		haltedOnNetwork,
-		hasPending: stored.some((x) => x.status === 'pending'),
-	};
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const rateLimitWaits = new Map<string, number>();
 
-function fail(
-	e: Entry,
-	message: string,
-	links?: Entry['errorLinks'],
-	notify: (e?: Entry) => void = onUpdate,
-): Promise<unknown> {
+function fail(e: Entry, message: string, links?: Entry['errorLinks']): Promise<unknown> {
 	e.status = 'error';
 	e.error = message;
 	e.errorLinks = links;
 	rateLimitWaits.delete(e.id);
 	const p = persist(e);
-	notify(e);
+	onUpdate(e);
 	return p;
 }
 
 /** Returns true when the queue should halt and wait for network/visibility events. */
-async function processEntry(
-	e: Entry,
-	signal?: AbortSignal,
-	shouldYield?: () => boolean,
-	notify: (e?: Entry) => void = onUpdate,
-): Promise<boolean> {
+async function processEntry(e: Entry): Promise<boolean> {
 	e.status = 'uploading';
 	e.progressText = e.viaConversion ? 'converting…' : '0%';
-	notify(e);
+	onUpdate(e);
 	try {
 		if (e.viaConversion) {
-			await conversionUpload(e, signal);
+			await conversionUpload(e);
 		} else {
-			await commonsUpload(e, signal, shouldYield, notify);
+			await commonsUpload(e);
 		}
 		e.status = 'done';
 		e.progressText = undefined;
 		rateLimitWaits.delete(e.id);
 		await persist(e);
 		rememberCategories([...e.globalCats, ...e.categories]);
-		notify(e);
+		onUpdate(e);
 	} catch (err) {
 		if (err instanceof SkipError) return false; // entry already marked failed with a rich message
-		if (signal?.aborted) {
-			// Page aborted to hand off to the SW: do NOT write back to IndexedDB here,
-			// because a delayed wake-up could overwrite newer progress saved by the SW.
-			if (e.status === 'uploading') e.status = 'pending';
-			notify(e);
-			return true;
-		}
-		if (err instanceof YieldError) {
-			e.status = 'pending';
-			await persist(e);
-			notify(e);
-			return true;
-		}
 		if (err instanceof TypeError && /load failed|failed to fetch|network/i.test(err.message)) {
 			// connection lost or iOS suspended us mid-request: keep the entry
 			// pending so it continues from the persisted offset on resume
 			e.status = 'pending';
 			e.progressText = 'waiting for network…';
 			await persist(e);
-			notify(e);
+			onUpdate(e);
 			return true;
 		}
 		if (err instanceof RateLimitError) {
@@ -341,15 +211,13 @@ async function processEntry(
 				e.status = 'pending';
 				e.progressText = `rate-limited, retry in ~${Math.ceil(waitSec / 60)} min`;
 				await persist(e);
-				notify(e);
+				onUpdate(e);
 				await sleep(waitSec * 1000);
 				return false;
 			}
 			await fail(
 				e,
 				'Wikimedia Commons rate limit reached (regular users: 380 upload requests per 72 minutes). Retry later.',
-				undefined,
-				notify,
 			);
 			return false;
 		}
@@ -358,7 +226,7 @@ async function processEntry(
 			e.offset = 0;
 			e.filekey = undefined;
 		}
-		await fail(e, err instanceof Error ? err.message : String(err), undefined, notify);
+		await fail(e, err instanceof Error ? err.message : String(err));
 	}
 	return false;
 }
@@ -374,12 +242,7 @@ function entryWikitext(e: Entry): string {
 	});
 }
 
-async function commonsUpload(
-	e: Entry,
-	signal?: AbortSignal,
-	shouldYield?: () => boolean,
-	notify: (e?: Entry) => void = onUpdate,
-): Promise<void> {
+async function commonsUpload(e: Entry): Promise<void> {
 	e.finalName = buildFinalName(e.prefix, e.customName, e.origName);
 	const stashed = e.filekey !== undefined && e.offset >= e.size;
 
@@ -390,13 +253,11 @@ async function commonsUpload(
 				e,
 				'A file with this name already exists. Please rename your file and retry.',
 				[{ text: e.finalName, href: filePageUrl(e.finalName) }],
-				notify,
 			);
 			throw new SkipError();
 		}
 		await getCsrfToken(e.username);
 		while (e.offset < e.size) {
-			if (shouldYield?.() || signal?.aborted) throw new YieldError();
 			const chunk = e.file.slice(e.offset, e.offset + CHUNK_SIZE);
 			const up = await uploadChunk({
 				username: e.username,
@@ -405,7 +266,6 @@ async function commonsUpload(
 				offset: e.offset,
 				chunk,
 				filekey: e.filekey,
-				...(signal ? { signal } : {}),
 			});
 			if (up.filekey) e.filekey = up.filekey;
 			if (up.result === 'Continue' && typeof up.offset === 'number') {
@@ -417,23 +277,21 @@ async function commonsUpload(
 			}
 			e.progressText = `${Math.floor((e.offset / e.size) * 100)}%`;
 			await persist(e);
-			notify(e);
+			onUpdate(e);
 		}
 		if (!e.filekey) throw new Error('Upload finished without a file key');
 	}
 
-	if (shouldYield?.() || signal?.aborted) throw new YieldError();
 	const res = await publishStash({
 		username: e.username,
 		filekey: e.filekey as string,
 		fileName: e.finalName,
 		text: entryWikitext(e),
 		comment: UPLOAD_COMMENT,
-		...(signal ? { signal } : {}),
 	});
 	if (!res.ok) {
 		// keep filekey + offset: after a rename, retry republishes without re-uploading
-		await fail(e, res.warning?.message ?? 'Upload warning', res.warning?.links, notify);
+		await fail(e, res.warning?.message ?? 'Upload warning', res.warning?.links);
 		throw new SkipError();
 	}
 	e.pageUrl = res.pageUrl;
@@ -470,10 +328,7 @@ export async function updateOnCommons(id: string): Promise<void> {
 /** Thrown after fail() already recorded a detailed error, so processEntry keeps it. */
 class SkipError extends Error {}
 
-/** Thrown when the service worker or page yields between steps to hand off cleanly. */
-class YieldError extends Error {}
-
-async function conversionUpload(e: Entry, signal?: AbortSignal): Promise<void> {
+async function conversionUpload(e: Entry): Promise<void> {
 	if (!e.file) throw new Error('The file data is no longer available; remove and select it again');
 	const acc = getAccount(e.username);
 	if (!acc) throw new Error(`Not signed in as ${e.username}`);
@@ -487,9 +342,7 @@ async function conversionUpload(e: Entry, signal?: AbortSignal): Promise<void> {
 	fd.set('text', entryWikitext(e));
 	fd.set('comment', UPLOAD_COMMENT);
 	fd.set('file', e.file, e.origName);
-	const init: RequestInit = { method: 'POST', body: fd };
-	if (signal) init.signal = signal;
-	const res = await fetch(CONVERSION_URL, init);
+	const res = await fetch(CONVERSION_URL, { method: 'POST', body: fd });
 	const json = (await res.json().catch(() => ({}))) as {
 		error?: string;
 		pageUrl?: string;

@@ -1,0 +1,3 @@
+- Fix double top status-bar spacing in the Android APK
+- Keep the Android WebView renderer priority important while uploading with the screen off
+- Remove unused PWA Service Worker background-upload handoff code

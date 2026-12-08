@@ -146,22 +146,18 @@ class MainActivity : Activity() {
 	private fun createRootContainer(): FrameLayout {
 		return FrameLayout(this).apply {
 			setBackgroundColor(android.graphics.Color.BLACK)
-			setOnApplyWindowInsetsListener { view, insets ->
-				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			// API 35+ enforces edge-to-edge; apply system/cutout/IME insets once and
+			// consume them so WebView's env(safe-area-inset-*) does not double-pad.
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+				setOnApplyWindowInsetsListener { view, insets ->
 					val bars = insets.getInsets(
-						WindowInsets.Type.systemBars() or WindowInsets.Type.ime(),
+						WindowInsets.Type.systemBars() or
+							WindowInsets.Type.displayCutout() or
+							WindowInsets.Type.ime(),
 					)
 					view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-				} else {
-					@Suppress("DEPRECATION")
-					view.setPadding(
-						insets.systemWindowInsetLeft,
-						insets.systemWindowInsetTop,
-						insets.systemWindowInsetRight,
-						insets.systemWindowInsetBottom,
-					)
+					WindowInsets.CONSUMED
 				}
-				insets
 			}
 		}
 	}
@@ -363,6 +359,10 @@ class MainActivity : Activity() {
 			runOnUiThread {
 				isUploading = on
 				webView.keepAliveInBackground = on
+				webView.setRendererPriorityPolicy(
+					WebView.RENDERER_PRIORITY_IMPORTANT,
+					!on,
+				)
 				if (on) {
 					maybeRequestNotificationPermission()
 					UploadForegroundService.start(this@MainActivity)
